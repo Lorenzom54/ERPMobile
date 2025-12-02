@@ -1,0 +1,512 @@
+---
+// Página principal del panel de trabajadores
+import '../styles/global.css';
+---
+
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="description" content="Panel de trabajadores activos en tiempo real" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="theme-color" content="#1e40af" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Trabajadores" />
+    <link rel="icon" type="image/png" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+    <title>Panel de Trabajadores</title>
+  </head>
+  <body>
+    <div id="app">
+      <header>
+        <h1>Panel de Trabajadores</h1>
+        <div class="last-update" id="lastUpdate"></div>
+      </header>
+      
+      <div class="loading" id="loading">
+        <div class="spinner"></div>
+        <p>Cargando trabajadores...</p>
+      </div>
+      
+      <div class="table-container" id="tableContainer" style="display: none;">
+        <table id="workersTable">
+          <thead>
+            <tr>
+              <th>Nombre</th>
+              <th>Nº Orden</th>
+              <th>Obra</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody">
+            <!-- Los datos se insertarán aquí dinámicamente -->
+          </tbody>
+        </table>
+      </div>
+      
+      <div class="error" id="error" style="display: none;">
+        <p>Error al cargar los datos. Reintentando...</p>
+      </div>
+    </div>
+    
+    <!-- Modal de Mapa -->
+    <div id="mapModal" class="map-modal" style="display: none;">
+      <div class="map-modal-content">
+        <div class="map-modal-header">
+          <div class="map-modal-title-section">
+            <h2 id="mapModalTitle">Ubicación del Fichaje</h2>
+            <div id="mapModalTime" class="map-modal-time"></div>
+          </div>
+          <button class="map-modal-close" id="closeMapModal" aria-label="Cerrar">&times;</button>
+        </div>
+        <div class="map-modal-body">
+          <div id="mapContainer" class="map-container"></div>
+          <div class="map-legend">
+            <div class="legend-item">
+              <span class="legend-marker legend-entrada"></span>
+              <span>Entrada</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-marker legend-salida"></span>
+              <span>Salida</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    
+    <script>
+      const API_URL = 'https://detra-scary-sibilantly.ngrok-free.dev/webhook/ErpAPP';
+      const UPDATE_INTERVAL = 60000; // 60 segundos
+      
+      let updateInterval = null;
+      let map = null;
+      let mapMarkers = [];
+      
+      // Función para obtener y formatear la hora de inicio
+      function getStartTime(worker) {
+        // Intentar diferentes variaciones de nombres de campos para hora de inicio
+        const horaInicio = worker.horaInicio || worker.hora_inicio || worker.horaInicio || 
+                           worker.fechaInicio || worker.fecha_inicio || worker.startTime || 
+                           worker.start_time || worker.inicio || worker.fechaHoraInicio || 
+                           worker.fecha_hora_inicio || worker.timestampInicio || worker.timestamp_inicio;
+        
+        if (!horaInicio) return null;
+        
+        try {
+          // Intentar parsear como fecha/hora
+          const fecha = new Date(horaInicio);
+          
+          // Verificar que sea una fecha válida
+          if (isNaN(fecha.getTime())) {
+            return horaInicio; // Devolver el valor original si no se puede parsear
+          }
+          
+          // Formatear fecha y hora en español
+          return fecha.toLocaleString('es-ES', {
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: false
+          });
+        } catch (error) {
+          // Si hay error, devolver el valor original
+          return horaInicio;
+        }
+      }
+      
+      // Función para obtener coordenadas de un trabajador (soporta diferentes nombres de campos)
+      function getWorkerCoordinates(worker) {
+        // Intentar diferentes variaciones de nombres de campos para entrada
+        const latEntrada = worker.latEntrada || worker.lat_entrada || worker.latitudeEntrada || worker.latitudEntrada;
+        const lonEntrada = worker.lonEntrada || worker.lon_entrada || worker.lngEntrada || worker.longitudeEntrada || worker.longitudEntrada;
+        
+        // Intentar diferentes variaciones de nombres de campos para salida
+        const latSalida = worker.latSalida || worker.lat_salida || worker.latitudeSalida || worker.latitudSalida;
+        const lonSalida = worker.lonSalida || worker.lon_salida || worker.lngSalida || worker.longitudeSalida || worker.longitudSalida;
+        
+        // Validar que las coordenadas sean números válidos
+        const entradaLat = latEntrada ? parseFloat(latEntrada) : null;
+        const entradaLon = lonEntrada ? parseFloat(lonEntrada) : null;
+        const salidaLat = latSalida ? parseFloat(latSalida) : null;
+        const salidaLon = lonSalida ? parseFloat(lonSalida) : null;
+        
+        return {
+          entrada: (entradaLat !== null && !isNaN(entradaLat) && entradaLon !== null && !isNaN(entradaLon)) 
+            ? { lat: entradaLat, lon: entradaLon } 
+            : null,
+          salida: (salidaLat !== null && !isNaN(salidaLat) && salidaLon !== null && !isNaN(salidaLon)) 
+            ? { lat: salidaLat, lon: salidaLon } 
+            : null
+        };
+      }
+      
+      // Función para mostrar el mapa con las ubicaciones
+      function showLocationMap(worker) {
+        const coords = getWorkerCoordinates(worker);
+        
+        // Si no hay coordenadas, mostrar mensaje
+        if (!coords.entrada && !coords.salida) {
+          alert('No hay información de ubicación disponible para este fichaje.');
+          return;
+        }
+        
+        // Mostrar modal
+        const modal = document.getElementById('mapModal');
+        const modalTitle = document.getElementById('mapModalTitle');
+        const modalTime = document.getElementById('mapModalTime');
+        
+        modalTitle.textContent = `${worker.nombre || 'Trabajador'} - Orden ${worker.nOrden || ''}`;
+        
+        // Obtener y mostrar hora de inicio
+        const horaInicio = getStartTime(worker);
+        if (modalTime) {
+          if (horaInicio) {
+            modalTime.textContent = `Hora de inicio: ${horaInicio}`;
+            modalTime.style.display = 'block';
+          } else {
+            modalTime.style.display = 'none';
+          }
+        }
+        
+        modal.style.display = 'flex';
+        
+        // Esperar un momento para que el modal se muestre antes de inicializar el mapa
+        setTimeout(() => {
+          initMap(coords, worker);
+        }, 100);
+      }
+      
+      // Función para inicializar el mapa
+      function initMap(coords, worker) {
+        const mapContainer = document.getElementById('mapContainer');
+        
+        // Limpiar mapa anterior si existe
+        if (map) {
+          map.remove();
+          mapMarkers = [];
+        }
+        
+        // Calcular centro y bounds
+        const points = [];
+        if (coords.entrada) points.push([coords.entrada.lat, coords.entrada.lon]);
+        if (coords.salida) points.push([coords.salida.lat, coords.salida.lon]);
+        
+        if (points.length === 0) return;
+        
+        // Crear mapa
+        const center = points.length === 1 
+          ? points[0] 
+          : [
+              (coords.entrada.lat + coords.salida.lat) / 2,
+              (coords.entrada.lon + coords.salida.lon) / 2
+            ];
+        
+        map = L.map('mapContainer', {
+          zoomControl: true,
+          scrollWheelZoom: true,
+          doubleClickZoom: true,
+          touchZoom: true
+        }).setView(center, points.length === 1 ? 15 : 13);
+        
+        // Agregar capa de OpenStreetMap
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          attribution: '© OpenStreetMap contributors',
+          maxZoom: 19
+        }).addTo(map);
+        
+        // Obtener hora de inicio para los popups
+        const horaInicio = getStartTime(worker);
+        const horaInicioText = horaInicio ? `<br>Inicio: ${horaInicio}` : '';
+        
+        // Agregar marcadores
+        if (coords.entrada) {
+          const entradaMarker = L.marker([coords.entrada.lat, coords.entrada.lon], {
+            icon: L.divIcon({
+              className: 'custom-marker entrada-marker',
+              html: '<div class="marker-pin entrada-pin"></div>',
+              iconSize: [30, 30],
+              iconAnchor: [15, 30]
+            })
+          }).addTo(map);
+          
+          entradaMarker.bindPopup(`
+            <strong>📍 Entrada</strong>${horaInicioText}<br>
+            Lat: ${coords.entrada.lat.toFixed(6)}<br>
+            Lon: ${coords.entrada.lon.toFixed(6)}
+          `);
+          
+          mapMarkers.push(entradaMarker);
+        }
+        
+        if (coords.salida) {
+          const salidaMarker = L.marker([coords.salida.lat, coords.salida.lon], {
+            icon: L.divIcon({
+              className: 'custom-marker salida-marker',
+              html: '<div class="marker-pin salida-pin"></div>',
+              iconSize: [30, 30],
+              iconAnchor: [15, 30]
+            })
+          }).addTo(map);
+          
+          salidaMarker.bindPopup(`
+            <strong>📍 Salida</strong>${horaInicioText}<br>
+            Lat: ${coords.salida.lat.toFixed(6)}<br>
+            Lon: ${coords.salida.lon.toFixed(6)}
+          `);
+          
+          mapMarkers.push(salidaMarker);
+        }
+        
+        // Ajustar vista para mostrar todos los marcadores
+        if (mapMarkers.length > 1) {
+          const group = new L.featureGroup(mapMarkers);
+          const bounds = group.getBounds();
+          // Agregar padding manualmente si pad() no está disponible
+          if (bounds.pad) {
+            map.fitBounds(bounds.pad(0.1));
+          } else {
+            // Padding manual: expandir bounds en un 10%
+            const sw = bounds.getSouthWest();
+            const ne = bounds.getNorthEast();
+            const latDiff = ne.lat - sw.lat;
+            const lngDiff = ne.lng - sw.lng;
+            const paddedBounds = L.latLngBounds(
+              [sw.lat - latDiff * 0.1, sw.lng - lngDiff * 0.1],
+              [ne.lat + latDiff * 0.1, ne.lng + lngDiff * 0.1]
+            );
+            map.fitBounds(paddedBounds);
+          }
+        }
+        
+        // Forzar actualización del tamaño del mapa
+        setTimeout(() => {
+          map.invalidateSize();
+        }, 200);
+      }
+      
+      // Función para cerrar el modal
+      function closeMapModal() {
+        const modal = document.getElementById('mapModal');
+        modal.style.display = 'none';
+        
+        if (map) {
+          map.remove();
+          map = null;
+          mapMarkers = [];
+        }
+      }
+      
+      // Función para formatear fecha y hora
+      function formatDateTime(date) {
+        return date.toLocaleTimeString('es-ES', { 
+          hour: '2-digit', 
+          minute: '2-digit',
+          second: '2-digit'
+        });
+      }
+      
+      // Función para actualizar la fecha de última actualización
+      function updateLastUpdateTime() {
+        const lastUpdateEl = document.getElementById('lastUpdate');
+        if (lastUpdateEl) {
+          lastUpdateEl.textContent = `Última actualización: ${formatDateTime(new Date())}`;
+        }
+      }
+      
+      // Función para mostrar/ocultar elementos
+      function showLoading() {
+        const loading = document.getElementById('loading');
+        const tableContainer = document.getElementById('tableContainer');
+        const error = document.getElementById('error');
+        
+        if (loading) loading.style.display = 'flex';
+        if (tableContainer) tableContainer.style.display = 'none';
+        if (error) error.style.display = 'none';
+      }
+      
+      function showTable() {
+        const loading = document.getElementById('loading');
+        const tableContainer = document.getElementById('tableContainer');
+        const error = document.getElementById('error');
+        
+        if (loading) loading.style.display = 'none';
+        if (tableContainer) tableContainer.style.display = 'block';
+        if (error) error.style.display = 'none';
+      }
+      
+      function showError() {
+        const loading = document.getElementById('loading');
+        const tableContainer = document.getElementById('tableContainer');
+        const error = document.getElementById('error');
+        
+        if (loading) loading.style.display = 'none';
+        if (tableContainer) tableContainer.style.display = 'none';
+        if (error) error.style.display = 'block';
+      }
+      
+      // Función para renderizar la tabla
+      function renderTable(workers) {
+        const tbody = document.getElementById('tableBody');
+        if (!tbody) return;
+        
+        // Limpiar tabla
+        tbody.innerHTML = '';
+        
+        // Ordenar por número de orden
+        const sortedWorkers = [...workers].sort((a, b) => {
+          const orderA = parseInt(a.nOrden) || 0;
+          const orderB = parseInt(b.nOrden) || 0;
+          return orderB - orderA;
+        });
+        
+        // Crear filas
+        sortedWorkers.forEach(worker => {
+          const row = document.createElement('tr');
+          
+          const nombreCell = document.createElement('td');
+          nombreCell.textContent = worker.nombre || '-';
+          row.appendChild(nombreCell);
+          
+          const ordenCell = document.createElement('td');
+          ordenCell.textContent = worker.nOrden || '-';
+          ordenCell.className = 'orden-clickable';
+          
+          // Verificar si tiene coordenadas para hacerlo clicable
+          const coords = getWorkerCoordinates(worker);
+          if (coords.entrada || coords.salida) {
+            ordenCell.style.cursor = 'pointer';
+            ordenCell.style.textDecoration = 'underline';
+            ordenCell.title = 'Toca para ver ubicación';
+            ordenCell.addEventListener('click', () => showLocationMap(worker));
+          }
+          
+          row.appendChild(ordenCell);
+          
+          const obraCell = document.createElement('td');
+          obraCell.textContent = worker.obraName || '-';
+          row.appendChild(obraCell);
+          
+          tbody.appendChild(row);
+        });
+      }
+      
+      // Función para obtener datos de la API
+      async function fetchWorkers() {
+        try {
+          showLoading();
+          
+          const response = await fetch(API_URL, {
+            method: 'GET',
+            headers: {
+              'Accept': 'application/json',
+              'ngrok-skip-browser-warning': 'true', // Evita la página de advertencia de ngrok
+            },
+            cache: 'no-cache',
+          });
+          
+          if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+          }
+          
+          // Verificar que el contenido sea JSON antes de parsear
+          const contentType = response.headers.get('content-type');
+          if (!contentType || !contentType.includes('application/json')) {
+            const text = await response.text();
+            console.error('Respuesta no es JSON:', text.substring(0, 200));
+            throw new Error('El servidor no devolvió JSON válido');
+          }
+          
+          const data = await response.json();
+          
+          // Validar que sea un array
+          if (!Array.isArray(data)) {
+            throw new Error('Los datos recibidos no son un array');
+          }
+          
+          renderTable(data);
+          showTable();
+          updateLastUpdateTime();
+          
+        } catch (error) {
+          console.error('Error al obtener trabajadores:', error);
+          showError();
+          
+          // Reintentar después de 10 segundos
+          setTimeout(() => {
+            fetchWorkers();
+          }, 10000);
+        }
+      }
+      
+      // Inicializar
+      function init() {
+        // Cargar datos inmediatamente
+        fetchWorkers();
+        
+        // Configurar actualización automática cada 60 segundos
+        updateInterval = window.setInterval(() => {
+          fetchWorkers();
+        }, UPDATE_INTERVAL);
+        
+        // Actualizar la hora inicial
+        updateLastUpdateTime();
+      }
+      
+      // Función para inicializar event listeners del modal
+      function initModalListeners() {
+        const closeBtn = document.getElementById('closeMapModal');
+        const modal = document.getElementById('mapModal');
+        
+        if (closeBtn) {
+          closeBtn.addEventListener('click', closeMapModal);
+        }
+        
+        // Cerrar al hacer clic fuera del modal
+        if (modal) {
+          modal.addEventListener('click', (e) => {
+            if (e.target === modal) {
+              closeMapModal();
+            }
+          });
+        }
+        
+        // Cerrar con tecla ESC
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape' && modal && modal.style.display === 'flex') {
+            closeMapModal();
+          }
+        });
+      }
+      
+      // Iniciar cuando el DOM esté listo
+      function onDOMReady() {
+        init();
+        initModalListeners();
+      }
+      
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', onDOMReady);
+      } else {
+        onDOMReady();
+      }
+      
+      // Limpiar intervalo al cerrar la página
+      window.addEventListener('beforeunload', () => {
+        if (updateInterval !== null) {
+          clearInterval(updateInterval);
+        }
+      });
+    </script>
+  </body>
+</html>
+

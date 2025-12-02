@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Generador de Iconos PWA</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 600px;
+      margin: 50px auto;
+      padding: 20px;
+      text-align: center;
+    }
+    canvas {
+      border: 1px solid #ccc;
+      margin: 20px 0;
+      display: none;
+    }
+    button {
+      background: #1e40af;
+      color: white;
+      border: none;
+      padding: 12px 24px;
+      font-size: 16px;
+      border-radius: 6px;
+      cursor: pointer;
+      margin: 10px;
+    }
+    button:hover {
+      background: #1e3a8a;
+    }
+    .instructions {
+      text-align: left;
+      background: #f8fafc;
+      padding: 20px;
+      border-radius: 8px;
+      margin: 20px 0;
+    }
+  </style>
+</head>
+<body>
+  <h1>Generador de Iconos PWA</h1>
+  <div class="instructions">
+    <p><strong>Instrucciones:</strong></p>
+    <ol>
+      <li>Haz clic en "Generar Icono 192x192" para descargar el icono pequeño</li>
+      <li>Haz clic en "Generar Icono 512x512" para descargar el icono grande</li>
+      <li>Guarda ambos archivos en la carpeta <code>public/</code> con los nombres:
+        <ul>
+          <li><code>icon-192.png</code></li>
+          <li><code>icon-512.png</code></li>
+        </ul>
+      </li>
+    </ol>
+  </div>
+  
+  <canvas id="canvas192" width="192" height="192"></canvas>
+  <canvas id="canvas512" width="512" height="512"></canvas>
+  
+  <div>
+    <button onclick="generateIcon(192)">Generar Icono 192x192</button>
+    <button onclick="generateIcon(512)">Generar Icono 512x512</button>
+  </div>
+
+  <script>
+    function drawIcon(canvas) {
+      const ctx = canvas.getContext('2d');
+      const size = canvas.width;
+      
+      // Fondo azul con bordes redondeados
+      ctx.fillStyle = '#1e40af';
+      ctx.beginPath();
+      const radius = size * 0.15;
+      ctx.roundRect(0, 0, size, size, radius);
+      ctx.fill();
+      
+      // Círculo para la cabeza (persona)
+      ctx.fillStyle = 'white';
+      ctx.beginPath();
+      ctx.arc(size * 0.5, size * 0.35, size * 0.12, 0, Math.PI * 2);
+      ctx.fill();
+      
+      // Cuerpo (rectángulo redondeado)
+      ctx.beginPath();
+      ctx.roundRect(size * 0.31, size * 0.5, size * 0.38, size * 0.35, size * 0.05);
+      ctx.fill();
+      
+      // Líneas para representar trabajadores adicionales
+      ctx.strokeStyle = 'white';
+      ctx.lineWidth = size * 0.02;
+      
+      // Línea izquierda
+      ctx.beginPath();
+      ctx.moveTo(size * 0.23, size * 0.39);
+      ctx.lineTo(size * 0.23, size * 0.39 + size * 0.15);
+      ctx.stroke();
+      
+      // Línea derecha
+      ctx.beginPath();
+      ctx.moveTo(size * 0.77, size * 0.39);
+      ctx.lineTo(size * 0.77, size * 0.39 + size * 0.15);
+      ctx.stroke();
+    }
+    
+    // Polyfill para roundRect si no está disponible
+    if (!CanvasRenderingContext2D.prototype.roundRect) {
+      CanvasRenderingContext2D.prototype.roundRect = function(x, y, w, h, r) {
+        if (w < 2 * r) r = w / 2;
+        if (h < 2 * r) r = h / 2;
+        this.beginPath();
+        this.moveTo(x + r, y);
+        this.arcTo(x + w, y, x + w, y + h, r);
+        this.arcTo(x + w, y + h, x, y + h, r);
+        this.arcTo(x, y + h, x, y, r);
+        this.arcTo(x, y, x + w, y, r);
+        this.closePath();
+        return this;
+      };
+    }
+    
+    function generateIcon(size) {
+      const canvas = document.getElementById(`canvas${size}`);
+      drawIcon(canvas);
+      
+      canvas.toBlob((blob) => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `icon-${size}.png`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }, 'image/png');
+    }
+    
+    // Dibujar preview
+    window.addEventListener('load', () => {
+      drawIcon(document.getElementById('canvas192'));
+      drawIcon(document.getElementById('canvas512'));
+    });
+  </script>
+</body>
+</html>
+
