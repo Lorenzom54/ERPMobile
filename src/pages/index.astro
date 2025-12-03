@@ -83,9 +83,7 @@ import '../styles/global.css';
     
     <script>
       const API_URL = 'https://detra-scary-sibilantly.ngrok-free.dev/webhook/ErpAPP';
-      const UPDATE_INTERVAL = 60000; // 60 segundos
       
-      let updateInterval = null;
       let map = null;
       let mapMarkers = [];
       
@@ -450,13 +448,8 @@ import '../styles/global.css';
       
       // Inicializar
       function init() {
-        // Cargar datos inmediatamente
+        // Cargar datos al entrar
         fetchWorkers();
-        
-        // Configurar actualización automática cada 60 segundos
-        updateInterval = window.setInterval(() => {
-          fetchWorkers();
-        }, UPDATE_INTERVAL);
         
         // Actualizar la hora inicial
         updateLastUpdateTime();
@@ -499,13 +492,6 @@ import '../styles/global.css';
       } else {
         onDOMReady();
       }
-      
-      // Limpiar intervalo al cerrar la página
-      window.addEventListener('beforeunload', () => {
-        if (updateInterval !== null) {
-          clearInterval(updateInterval);
-        }
-      });
     </script>
   </body>
 </html>
